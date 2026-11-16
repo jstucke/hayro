@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- Breaking change: `InterpreterSettings::annotation_filter` for choosing which annotations are
+  rendered.
+
 ## [0.10.0] - 2026-12-07
 
 This release has an [MSRV] of 1.92.
@@ -38,6 +43,7 @@ This release has an [MSRV] of 1.92.
   [@Kristofp][])
 - Fix stack overflows on deeply nested color spaces, functions, tiling patterns and Type 3 glyphs.
   ([#1665][], [#1735][], [#1908][] by [@yhay81][])
+||||||| parent of e8ec30d0 (hayro-interpret: Add an annotation filter to InterpreterSettings)
 
 ## [0.9.0] - 2026-11-02
 
