@@ -3,9 +3,9 @@ use crate::harness::runner::{Outcome, Test};
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::{RenderSettings, render_pdf};
 use hayro_jpeg2000::{DecodeSettings, Image};
-use hayro_syntax::Pdf;
 use hayro_syntax::metadata::Metadata;
 use hayro_syntax::object::{DateTime, Dict, ObjectIdentifier, Stream};
+use hayro_syntax::{DecryptionError, LoadPdfError, PasswordKind, Pdf};
 use std::sync::Barrier;
 
 fn load_pdf(file: &[u8]) {
@@ -72,7 +72,7 @@ pub(crate) fn tests() -> Vec<Test> {
         ))
     });
 
-    let units: [(&str, fn()); 5] = [
+    let units: [(&str, fn()); 9] = [
         ("load::metadata_in_object_stream", metadata_in_object_stream),
         (
             "load::concurrent_object_stream_resolution",
@@ -87,6 +87,13 @@ pub(crate) fn tests() -> Vec<Test> {
             concurrent_xref_repair_retries_original_entries,
         ),
         ("load::jbig2_globals_chain", jbig2_globals_chain),
+        ("load::encrypted_unknown_cfm", encrypted_unknown_cfm),
+        (
+            "load::encrypted_no_metadata_encryption",
+            encrypted_no_metadata_encryption,
+        ),
+        ("load::password_kind", password_kind),
+        ("load::wrong_password", wrong_password),
     ];
 
     files
@@ -250,4 +257,81 @@ fn jbig2_globals_chain() {
         .get::<Stream<'_>>(ObjectIdentifier::new(3, 0))
         .unwrap();
     let _ = stream.decoded();
+}
+
+fn encrypted_unknown_cfm() {
+    let file = read("pdfs/custom/encrypted_unknown_cfm.pdf");
+
+    assert!(matches!(
+        Pdf::new(file),
+        Err(LoadPdfError::Decryption(
+            DecryptionError::UnsupportedAlgorithm
+        ))
+    ));
+}
+
+fn encrypted_no_metadata_encryption() {
+    let pdf = Pdf::new(read("pdfs/custom/encrypted_no_metadata_encryption.pdf")).unwrap();
+    let stream = pdf
+        .xref()
+        .get::<Stream<'_>>(ObjectIdentifier::new(6, 0))
+        .unwrap();
+
+    assert!(stream.decoded().unwrap().starts_with(b"<?xpacket begin="));
+}
+
+const OWNER_PASSWORD_FILES: [&str; 4] = [
+    "pdfs/custom/owner_password_rc4_40.pdf",
+    "pdfs/custom/owner_password_rc4_128.pdf",
+    "pdfs/custom/owner_password_aes_128.pdf",
+    "pdfs/custom/owner_password_aes_256.pdf",
+];
+
+fn password_kind() {
+    for file in OWNER_PASSWORD_FILES {
+        let data = read(file);
+        let kind = |password| {
+            Pdf::new_with_password(data.clone(), password)
+                .unwrap_or_else(|_| panic!("{file} doesn't open with {password:?}"))
+                .password_kind()
+        };
+
+        assert_eq!(kind("user"), Some(PasswordKind::User), "{file}");
+        assert_eq!(kind("owner"), Some(PasswordKind::Owner), "{file}");
+    }
+
+    for file in [
+        "pdfs/custom/password_encrypted_rc4_40.pdf",
+        "pdfs/custom/password_encrypted_rc4_128.pdf",
+        "pdfs/custom/password_encrypted_aes_128.pdf",
+        "pdfs/custom/password_encrypted_aes_256.pdf",
+    ] {
+        let pdf = Pdf::new_with_password(read(file), "testpw").unwrap();
+        assert_eq!(pdf.password_kind(), Some(PasswordKind::Owner), "{file}");
+    }
+
+    let data = read("pdfs/custom/encrypted_aes_256.pdf");
+    let pdf = Pdf::new(data).unwrap();
+    assert_eq!(pdf.password_kind(), Some(PasswordKind::Owner));
+
+    let data = read("pdfs/custom/password_wrong_empty_user.pdf");
+    let pdf = Pdf::new_with_password(data, "wrong").unwrap();
+    assert_eq!(pdf.password_kind(), Some(PasswordKind::User));
+
+    let data = read("pdfs/load/concurrent_object_streams.pdf");
+    assert_eq!(Pdf::new(data).unwrap().password_kind(), None);
+}
+
+fn wrong_password() {
+    for file in OWNER_PASSWORD_FILES {
+        for password in ["", "wrong"] {
+            assert!(
+                matches!(
+                    Pdf::new_with_password(read(file), password),
+                    Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected))
+                ),
+                "{file} opens with {password:?}"
+            );
+        }
+    }
 }

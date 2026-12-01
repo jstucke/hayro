@@ -6,7 +6,7 @@ use crate::reader::Reader;
 use crate::sync::Arc;
 use crate::xref::{XRef, XRefError, fallback, root_xref};
 
-pub use crate::crypto::DecryptionError;
+pub use crate::crypto::{DecryptionError, PasswordKind};
 use crate::metadata::Metadata;
 
 /// A PDF file.
@@ -24,6 +24,24 @@ pub enum LoadPdfError {
     Decryption(DecryptionError),
     /// The PDF was invalid or could not be parsed due to some other unknown reason.
     Invalid,
+}
+
+impl core::fmt::Display for LoadPdfError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Decryption(_) => write!(f, "failed to decrypt PDF"),
+            Self::Invalid => write!(f, "invalid PDF"),
+        }
+    }
+}
+
+impl core::error::Error for LoadPdfError {
+    fn source(&self) -> Option<&(dyn core::error::Error + 'static)> {
+        match self {
+            Self::Decryption(e) => Some(e),
+            Self::Invalid => None,
+        }
+    }
 }
 
 #[allow(clippy::len_without_is_empty)]
@@ -93,6 +111,11 @@ impl Pdf {
     /// Return the xref of the PDF file.
     pub fn xref(&self) -> &XRef {
         &self.xref
+    }
+
+    /// Return which password decrypted the PDF file, or `None` if it isn't encrypted.
+    pub fn password_kind(&self) -> Option<PasswordKind> {
+        self.xref.password_kind()
     }
 
     /// Return the metadata in the document information dictionary of the document.
