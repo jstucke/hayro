@@ -42,9 +42,19 @@ impl core::fmt::Display for DecryptionError {
 
 impl core::error::Error for DecryptionError {}
 
+/// The password that decrypted a document.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum PasswordKind {
+    /// The user password.
+    User,
+    /// The owner password.
+    Owner,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Decryptor {
     key: Vec<u8>,
+    password_kind: PasswordKind,
     strings: Cipher,
     streams: Cipher,
     crypt_filters: HashMap<Vec<u8>, Option<Cipher>>,
@@ -69,6 +79,10 @@ impl Decryptor {
             Err(PasswordProtected) if !password.is_empty() => Self::with_password(dict, id, b""),
             result => result,
         }
+    }
+
+    pub(crate) fn password_kind(&self) -> PasswordKind {
+        self.password_kind
     }
 
     pub(crate) fn set_metadata_id(&mut self, id: ObjectIdentifier) {
@@ -129,7 +143,7 @@ impl Decryptor {
         let user_string = dict.get::<object::String<'_>>(U).ok_or(InvalidEncryption)?;
         let permissions = dict.get::<i64>(P).ok_or(InvalidEncryption)? as u32;
 
-        let mut key = if revision <= 4 {
+        let (mut key, password_kind) = if revision <= 4 {
             let handler = StandardRev234 {
                 revision,
                 key_length: usize::from(key_length),
@@ -152,6 +166,7 @@ impl Decryptor {
 
         Ok(Self {
             key,
+            password_kind,
             strings: filters.strings,
             streams: filters.streams,
             crypt_filters: filters.named,
@@ -249,7 +264,7 @@ struct StandardRev234<'a> {
 }
 
 impl StandardRev234<'_> {
-    fn file_key(&self, password: &[u8]) -> Result<Vec<u8>, DecryptionError> {
+    fn file_key(&self, password: &[u8]) -> Result<(Vec<u8>, PasswordKind), DecryptionError> {
         if !(2..=4).contains(&self.revision) || !(1..=16).contains(&self.key_length) {
             return Err(InvalidEncryption);
         }
@@ -260,8 +275,9 @@ impl StandardRev234<'_> {
             self.authenticates_user(&key).then_some(key)
         };
 
-        user_key(&password)
-            .or_else(|| user_key(&self.user_password_from_owner_password(&password)))
+        user_key(&self.user_password_from_owner_password(&password))
+            .map(|key| (key, PasswordKind::Owner))
+            .or_else(|| user_key(&password).map(|key| (key, PasswordKind::User)))
             .ok_or(PasswordProtected)
     }
 
@@ -325,21 +341,21 @@ fn file_key_rev56(
     password: &[u8],
     owner_string: &[u8],
     user_string: &[u8],
-) -> Result<Vec<u8>, DecryptionError> {
+) -> Result<(Vec<u8>, PasswordKind), DecryptionError> {
     let password = &password[..password.len().min(127)];
     let owner_string = owner_string.get(..48).ok_or(InvalidEncryption)?;
     let user_string = user_string.get(..48).ok_or(InvalidEncryption)?;
 
-    let (key_salt, user_key, encrypted_key) = if hash_rev56(
+    let (key_salt, user_key, encrypted_key, password_kind) = if hash_rev56(
         password,
         &owner_string[32..40],
         user_string,
         revision,
     )? == owner_string[..32]
     {
-        (&owner_string[40..], user_string, OE)
+        (&owner_string[40..], user_string, OE, PasswordKind::Owner)
     } else if hash_rev56(password, &user_string[32..40], &[], revision)? == user_string[..32] {
-        (&user_string[40..], &[][..], UE)
+        (&user_string[40..], &[][..], UE, PasswordKind::User)
     } else {
         return Err(PasswordProtected);
     };
@@ -355,7 +371,10 @@ fn file_key_rev56(
 
     let cipher = AES256Cipher::new(&intermediate_key).ok_or(InvalidEncryption)?;
 
-    Ok(cipher.decrypt_cbc(&encrypted_key, &[0; 16], false))
+    Ok((
+        cipher.decrypt_cbc(&encrypted_key, &[0; 16], false),
+        password_kind,
+    ))
 }
 
 fn hash_rev56(
