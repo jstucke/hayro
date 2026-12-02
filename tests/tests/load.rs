@@ -337,6 +337,8 @@ fn wrong_password() {
                 "{file} opens with {password:?}"
             );
         }
+    }
+}
 
 fn damaged_xref_wrong_password() {
     for file in [
