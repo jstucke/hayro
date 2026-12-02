@@ -72,7 +72,7 @@ pub(crate) fn tests() -> Vec<Test> {
         ))
     });
 
-    let units: [(&str, fn()); 9] = [
+    let units: [(&str, fn()); 10] = [
         ("load::metadata_in_object_stream", metadata_in_object_stream),
         (
             "load::concurrent_object_stream_resolution",
@@ -94,6 +94,10 @@ pub(crate) fn tests() -> Vec<Test> {
         ),
         ("load::password_kind", password_kind),
         ("load::wrong_password", wrong_password),
+        (
+            "load::damaged_xref_wrong_password",
+            damaged_xref_wrong_password,
+        ),
     ];
 
     files
@@ -333,5 +337,27 @@ fn wrong_password() {
                 "{file} opens with {password:?}"
             );
         }
+
+fn damaged_xref_wrong_password() {
+    for file in [
+        "pdfs/custom/password_encrypted_rc4_128.pdf",
+        "pdfs/custom/password_encrypted_aes_256.pdf",
+    ] {
+        // Without `startxref`, the xref table has to be rebuilt.
+        let mut data = read(file);
+        let pos = data.windows(9).rposition(|w| w == b"startxref").unwrap();
+        data[pos..pos + 9].fill(b' ');
+
+        for password in ["", "wrong"] {
+            assert!(
+                matches!(
+                    Pdf::new_with_password(data.clone(), password),
+                    Err(LoadPdfError::Decryption(DecryptionError::PasswordProtected))
+                ),
+                "{file} with {password:?}"
+            );
+        }
+
+        assert!(Pdf::new_with_password(data, "testpw").is_ok(), "{file}");
     }
 }
