@@ -1,6 +1,6 @@
 //! Reading and querying the xref table of a PDF file.
 
-use crate::crypto::{DecryptionError, DecryptionTarget, Decryptor};
+use crate::crypto::{DecryptionError, DecryptionTarget, Decryptor, PasswordKind};
 use crate::data::Data;
 use crate::metadata::Metadata;
 use crate::object::Name;
@@ -461,6 +461,13 @@ impl XRef {
         let (xref_map, _) = fallback_xref_map(r.data.get(), &r.password);
         locked.xref_map = xref_map;
         locked.repaired = true;
+    }
+
+    pub(crate) fn password_kind(&self) -> Option<PasswordKind> {
+        match &self.0 {
+            Inner::Dummy => None,
+            Inner::Some(r) => r.decryptor.as_ref().map(|d| d.password_kind()),
+        }
     }
 
     #[inline]

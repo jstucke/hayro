@@ -6,7 +6,7 @@ use crate::reader::Reader;
 use crate::sync::Arc;
 use crate::xref::{XRef, XRefError, fallback, root_xref};
 
-pub use crate::crypto::DecryptionError;
+pub use crate::crypto::{DecryptionError, PasswordKind};
 use crate::metadata::Metadata;
 
 /// A PDF file.
@@ -111,6 +111,11 @@ impl Pdf {
     /// Return the xref of the PDF file.
     pub fn xref(&self) -> &XRef {
         &self.xref
+    }
+
+    /// Return which password decrypted the PDF file, or `None` if it isn't encrypted.
+    pub fn password_kind(&self) -> Option<PasswordKind> {
+        self.xref.password_kind()
     }
 
     /// Return the metadata in the document information dictionary of the document.
