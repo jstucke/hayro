@@ -53,14 +53,11 @@ pub(crate) fn root_xref(data: PdfData, password: &[u8]) -> Result<XRef, XRefErro
     )
 }
 
-pub(crate) fn fallback(data: PdfData, password: &[u8]) -> Option<XRef> {
+pub(crate) fn fallback(data: PdfData, password: &[u8]) -> Result<XRef, XRefError> {
     let (xref_map, xref_input) = fallback_xref_map(&data, password);
+    let xref_input = xref_input.ok_or(XRefError::Unknown)?;
 
-    if let Some(xref_input) = xref_input {
-        XRef::new(data.clone(), xref_map, xref_input, true, password).ok()
-    } else {
-        None
-    }
+    XRef::new(data.clone(), xref_map, xref_input, true, password)
 }
 
 fn fallback_xref_map<'a>(data: &'a PdfData, password: &[u8]) -> (XrefMap, Option<XRefInput<'a>>) {
